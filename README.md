@@ -4,20 +4,20 @@
 
 ## 安装
 
-Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。先确认**当前 Agent 实例实际读取 Skill 的目录**。任意厂商、同一厂商的多个实例都各用一个不同的绝对目录；目录不确定时先查看宿主配置，不猜测路径，也不从其他实例的身份清单中选择 DID。通用安装命令为：
+Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。先确认**当前 Agent 的 Skill 安装目录**：即宿主从中加载 `memo-agent-did-opbnb-testnet/SKILL.md` 的目录。任意厂商、同一厂商的多个 Agent 都各用不同的绝对安装目录；不知道安装位置时查看宿主的 Skill 配置，不按 Agent 的运行工作目录猜测，也不从其他 Agent 的身份清单中选择 DID。通用安装命令为：
 
 ```sh
-git clone --branch v0.2.7 --single-branch https://github.com/memoio/agent_did_skill.git
+git clone --branch v0.2.8 --single-branch https://github.com/memoio/agent_did_skill.git
 cd agent_did_skill
 node scripts/install.mjs --target runtime --dest "/absolute/path/read/by/this-agent/memo-agent-did-opbnb-testnet"
 ```
 
-安装器复制 Skill、准备锁定依赖，并为这个目录生成 Agent ID 和本地 DID。已有**已绑定**目录升级时增加 `--upgrade`；它核验并返回原 DID。旧版未绑定目录先核实原使用者，按下方流程认领。安装和初始化不注册链上 DID，也不发送交易。安装路径必须由该 Agent 的宿主实际读取，单纯创建目录不会让宿主自动加载 Skill。两个路径若实际指向同一目录，就仍是同一个实例；安装器拒绝把符号链接本身作为目标目录。
+安装器复制 Skill、准备锁定依赖，并为这个目录生成 Agent ID 和本地 DID。已有**已绑定**目录升级时增加 `--upgrade`；它核验并返回原 DID。旧版未绑定目录先核实原使用者，按下方流程认领。安装和初始化不注册链上 DID，也不发送交易。安装路径必须由该 Agent 的宿主实际读取，单纯创建目录不会让宿主自动加载 Skill。身份只按 Skill 安装目录区分，Agent 运行时切换工作目录不会更换 DID。若两个路径通过符号链接指向同一份 Skill 安装文件，它们仍代表同一个 Agent 身份；安装器拒绝把符号链接本身作为新安装目标。
 
 支持 Skills 的宿主也可安装固定版本，但先核对安装后的实际目录是否只供当前实例使用，再在该目录准备依赖和身份：
 
 ```sh
-npx skills add memoio/agent_did_skill@v0.2.7 --skill memo-agent-did-opbnb-testnet -g
+npx skills add memoio/agent_did_skill@v0.2.8 --skill memo-agent-did-opbnb-testnet -g
 SKILL_DIR="/absolute/path/actually/read/by/this-agent/memo-agent-did-opbnb-testnet"
 cd "$SKILL_DIR"
 node scripts/setup-runtime.mjs
@@ -34,7 +34,7 @@ node scripts/install.mjs --target codex-user
 node scripts/install.mjs --target claude-user
 ```
 
-安装目标与厂商名称无关。同一厂商有两个 Agent 时，也分别使用 `runtime --dest` 指向两个宿主实际读取的目录：
+安装目标与厂商名称无关。同一厂商有两个 Agent 时，也分别使用 `runtime --dest` 指向两个不同的 Skill 安装目录：
 
 | 运行环境 | 安装目标 | 使用方式 |
 | --- | --- | --- |
