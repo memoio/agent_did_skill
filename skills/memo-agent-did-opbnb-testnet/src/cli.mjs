@@ -4,11 +4,13 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync, lstatSyn
 import { resolve } from "node:path";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { offerOptions, verifyPairingFile, verifyPairingRecord, handleHash } from "./pairing.mjs";
-import { selectedState, claimDefault, listAgents, generateAgentId } from "./local-state.mjs";
+import { selectedState, claimDefault, listAgents } from "./local-state.mjs";
 import { deploymentSettings, verifyChainConfig } from "./deployment.mjs";
 import { expectedDocument, validateRegistrationFiles } from "./registration.mjs";
+import {beginInstance,claimInstance,completeInstance,readInstance} from "./instance-binding.mjs";
 
 const chainId=5611;
+const skillRoot=resolve(import.meta.dirname,"..");
 let root,meta,installationId,entry,agentId;
 function select(id,create=false){
   const state=selectedState(id,create);
@@ -195,17 +197,31 @@ async function run(args){
     const config=await pinned(),selected=deploymentSettings();
     return {source:selected.source,deploymentId:config.deploymentId,network:config.network.caip2,apiUrl:selected.apiUrl,didRegistry:config.contracts.didRegistry.address,managementRegistry:config.contracts.managementRegistry.address,verified:true};
   }
-  if(group==="agent"&&command==="list"&&rest.length===0)return {agents:listAgents()};
+  if(group==="agent"&&command==="list"&&rest.length===1&&rest[0]==="--all")return {agents:listAgents()};
+  if(group==="agent"&&command==="list"&&rest.length===0){
+    const bound=readInstance(skillRoot);
+    if(!bound||bound.state!=="BOUND")throw Error("INSTANCE_UNBOUND");
+    return {agents:[{agentId:bound.agentId,did:bound.did,stateDirectory:selectedState(bound.agentId).root,source:"this-instance"}]};
+  }
+  if(group==="agent"&&command==="claim"&&rest[0]&&rest[1]==="--expect-did"&&rest[2]&&rest.length===3){
+    return claimInstance(skillRoot,rest[0],rest[2],(state,identity)=>{
+      try{const secret=new Entry("com.memo.agent-did.opbnb-testnet",`${state.installationId}:identity:v1`).getSecret();if(!secret)return false;const w=new Wallet(`0x${Buffer.from(secret).toString("hex")}`);return w.address===identity.address&&w.signingKey.publicKey===identity.publicKey&&`did:memo:agent:5611:${w.address.toLowerCase()}`===identity.did;}catch{return false;}
+    });
+  }
   if(group==="agent"&&command==="claim-default"&&rest[0]&&rest[1]==="--expect-did"&&rest[2]&&rest.length===3){
     return claimDefault(rest[0],rest[2],(id,did,address,publicKey)=>{
       try{const secret=new Entry("com.memo.agent-did.opbnb-testnet",`${id}:identity:v1`).getSecret();if(!secret)return false;const w=new Wallet(`0x${Buffer.from(secret).toString("hex")}`);return w.address===address&&w.signingKey.publicKey===publicKey&&`did:memo:agent:5611:${w.address.toLowerCase()}`===did;}catch{return false;}
     });
   }
-  if(group==="agent"&&command==="init"&&rest.length===0){
-    select(generateAgentId(),true);
-    const {wallet:w,did}=wallet(true);
+  if(group==="agent"&&command==="init"&&(rest.length===0||rest.length===1&&rest[0]==="--new-instance")){
+    let bound=readInstance(skillRoot);
+    if(!bound){if(rest[0]!=="--new-instance")throw Error("INSTANCE_UNBOUND_USE_NEW_OR_CLAIM");bound=beginInstance(skillRoot);}
+    select(bound.agentId,bound.state==="PENDING");
+    const {wallet:w,did}=wallet(bound.state==="PENDING");
+    if(bound.state==="BOUND"&&bound.did!==did)throw Error("INSTANCE_BINDING_CONFLICT");
+    if(bound.state==="PENDING")completeInstance(skillRoot,bound.agentId,did);
     mkdirSync(resolve(root,"offers"),{recursive:true,mode:0o700});
-    return {agentId,did,address:w.address,publicKey:w.signingKey.publicKey,stateDirectory:root,...prepareDocuments(did,w.signingKey.publicKey),generatedAgentId:true,localIdentityReady:true};
+    return {agentId,did,address:w.address,publicKey:w.signingKey.publicKey,stateDirectory:root,...prepareDocuments(did,w.signingKey.publicKey),generatedAgentId:bound.state==="PENDING",localIdentityReady:true};
   }
   if(group==="identity"&&command==="ensure"){
     const {wallet:w,did}=wallet(true);return {did,address:w.address,publicKey:w.signingKey.publicKey,localIdentityReady:true};
@@ -298,7 +314,7 @@ async function run(args){
     return {passed:verifyMessage(proof.message,proof.signature)===computeAddress(proof.publicKey),instanceId:proof.instanceId,nonceHash:proof.nonceHash};
   }
   if(group==="operation"&&command){const {wallet:w}=wallet();return api(`operations/${encodeURIComponent(command)}`,undefined,await session(w));}
-  throw Error("USAGE: config check; agent init|list|claim-default <id> --expect-did <did>; --agent <id> identity status|ensure|update-profile|update-document|suspend|resume|revoke|self-test; --agent <id> register --profile <profile.json>; --agent <id> pair offer create|invitation accept <file>|status; --agent <id> binding pending|inspect|approve|reject; --agent <id> instance create|list|revoke; --agent <id> auth sign <challenge.json>; --agent <id> management pending|inspect|approve|end; --agent <id> operation <id>");
+  throw Error("USAGE: config check; agent init [--new-instance]|list [--all]|claim <id> --expect-did <did>|claim-default <id> --expect-did <did>; identity status|ensure|update-profile|update-document|suspend|resume|revoke|self-test; register --profile <profile.json>; pair offer create|invitation accept <file>|status; binding pending|inspect|approve|reject; instance create|list|revoke; auth sign <challenge.json>; management pending|inspect|approve|end; operation <id>");
 }
 try{
   const args=process.argv.slice(2),agentFlags=args.filter(value=>value==="--agent");
@@ -306,8 +322,10 @@ try{
   const index=args.indexOf("--agent"),id=index<0?null:args[index+1];
   if(index>=0){if(!id)throw Error("AGENT_ID_REQUIRED");args.splice(index,2);}
   if(args[0]!=="agent"&&!(args[0]==="config"&&args[1]==="check")){
-    if(!id)throw Error("AGENT_ID_REQUIRED");
-    select(id);
+    const bound=readInstance(skillRoot);
+    if(!bound||bound.state!=="BOUND")throw Error("INSTANCE_UNBOUND");
+    if(id&&id!==bound.agentId)throw Error("AGENT_INSTANCE_MISMATCH");
+    select(bound.agentId);
   }else if(id)throw Error("AGENT_ID_AMBIGUOUS");
   const data=await run(args);process.stdout.write(JSON.stringify({schema:"memo.agent-opbnb-cli-result/1",ok:true,data})+"\n");
 }

@@ -39,6 +39,18 @@ export function currentInvitationSetup(file){
   };
 }
 
+export function instanceInvitationSetup(file){
+  const current=currentInvitationSetup(file);
+  const commands=current.commands.map(command=>command==="node bin/memo-agent-opbnb-testnet agent init"?"node bin/memo-agent-opbnb-testnet agent init --new-instance":command);
+  const listIndex=commands.indexOf("node bin/memo-agent-opbnb-testnet agent list");
+  commands.splice(listIndex,1);
+  commands.splice(commands.indexOf("node bin/memo-agent-opbnb-testnet agent init --new-instance")+1,0,"node bin/memo-agent-opbnb-testnet agent list");
+  return {...current,
+    commands,
+    sequence:["核对仓库来源与部署清单，安装到当前 Agent 实例独立目录并核对公开平台配置。","安装流程为本实例生成唯一 Agent ID 和本地身份；领取邀请后检查 Profile，再单独注册并完成配对。","钱包用户在 Console 签署管理草稿后，Agent 核对条款并批准请求。","等待 operation CONFIRMED，再查询链上管理关系。"],
+  };
+}
+
 export function offerOptions(args){
   const [filename,rawScopes,rawDays,rawTtl,...extra]=args;
   if(!filename||!rawScopes||!/^[1-9][0-9]*$/.test(rawDays||"")||!/^[1-9][0-9]*$/.test(rawTtl||"")||extra.length)throw Error("USAGE: pair offer create <new-file> <scopes-csv> <max-days> <ttl-seconds>");
@@ -54,7 +66,7 @@ export function verifyPairingFile(file,kind,origin,config,allowExpired=false){
   if(kind==="agent-offer"&&typeof file.agentDid!=="string")throw Error("PAIRING_FILE_MISMATCH");
   if(kind==="platform-invitation"&&file.agentSetup!==undefined){
     const actual=canonical(file.agentSetup);
-    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
+    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file))&&actual!==canonical(instanceInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
   }
   return file;
 }

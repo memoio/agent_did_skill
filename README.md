@@ -4,44 +4,54 @@
 
 ## 安装
 
-Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。支持 Skills 的宿主可安装固定版本，再准备运行依赖并只读核对平台配置：
+Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。支持 Skills 的宿主可安装固定版本，在每个 Agent 实例的独立目录准备运行依赖、生成本地 DID，再核对平台配置：
 
 ```sh
-npx skills add memoio/agent_did_skill@v0.2.3 --skill memo-agent-did-opbnb-testnet -g
-cd ~/.agents/skills/memo-agent-did-opbnb-testnet
+npx skills add memoio/agent_did_skill@v0.2.4 --skill memo-agent-did-opbnb-testnet -g
+SKILL_DIR="/absolute/path/to/this-agent/skills/memo-agent-did-opbnb-testnet"
+cd "$SKILL_DIR"
 node scripts/setup-runtime.mjs
+node bin/memo-agent-opbnb-testnet agent init --new-instance
 node bin/memo-agent-opbnb-testnet config check
 ```
 
-`skills add` 只安装 Skill 文件，不会运行 npm 依赖安装；`setup-runtime.mjs` 负责执行锁定依赖的 `npm ci --omit=dev --ignore-scripts`。安装目标若不是 `~/.agents/skills`，请在实际安装目录运行最后两条命令。Agent 应自行完成这些步骤，用户只需交付 Invitation 文件并发送 Console 提供的短指令。
+`skills add` 只安装 Skill 文件，不会准备 Node 依赖或本地身份。每个 Agent 实例必须使用独立目录；若安装工具只能放到多个客户端共用的 `~/.agents/skills`，请改用下方 GitHub 安装器。`agent init --new-instance` 创建本地 DID，不发送交易；重试返回同一 DID。
 
 不使用 Skills 的宿主可通过 GitHub 安装器完成文件复制与依赖安装：
 
 ```sh
-git clone --branch v0.2.3 --single-branch https://github.com/memoio/agent_did_skill.git
+git clone --branch v0.2.4 --single-branch https://github.com/memoio/agent_did_skill.git
 cd agent_did_skill
-node scripts/install.mjs --target agent-user
+node scripts/install.mjs --target codex-user
 ```
 
-`agent-user` 安装到 `~/.agents/skills/memo-agent-did-opbnb-testnet`。若 Agent 宿主不读取这个目录，指定它实际能读取的**绝对路径**：
+`codex-user` 安装到 `~/.codex/skills/memo-agent-did-opbnb-testnet`；Claude 使用 `--target claude-user`。DeepSeek、WorkBuddy 或另一个独立实例使用各自不同的**绝对目录**：
 
 ```sh
 node scripts/install.mjs --target runtime --dest "/absolute/path/to/agent/skills/memo-agent-did-opbnb-testnet"
 ```
 
-安装器会复制 Skill 并安装锁定的运行依赖。安装目标选择如下；`DeepSeek`、`WorkBuddy` 等名称本身不决定目录，应按其实际 Agent 宿主的文件读取方式选择：
+安装器会复制 Skill、准备锁定依赖，并为该目录生成独立的本地 DID。安装目标选择如下；`DeepSeek`、`WorkBuddy` 等名称本身不决定目录，应按其实际 Agent 宿主的文件读取方式选择：
 
 | 运行环境 | 安装目标 | 使用方式 |
 | --- | --- | --- |
-| 可读取通用 Skill 目录的 Agent | `agent-user` 或 `agent-project --project <项目目录>` | 从 `~/.agents/skills` 或项目 `.agents/skills` 加载 `SKILL.md` |
-| Codex / Claude | `codex-user`、`codex-project` / `claude-user`、`claude-project` | 使用各自的已知 Skill 目录 |
+| 可读取通用 Skill 目录的 Agent | `agent-user` 或 `agent-project --project <项目目录>` | 仅当前目录由一个实例独占时使用 |
+| Codex / Claude | `codex-user`、`codex-project` / `claude-user`、`claude-project` | 分别使用 `.codex/skills`、`.claude/skills` |
 | DeepSeek、WorkBuddy 或其他自定义宿主 | `runtime --dest <宿主可读的绝对目录>` | 让宿主显式读取该目录的 `SKILL.md`，并在同一机器上运行 CLI |
 
-仓库中的 `agents/openai.yaml` 和 `.codex-plugin` 只是对应宿主的可选入口，其他 Agent 直接使用 `SKILL.md` 与 CLI。GitHub 安装器升级已有目录时需显式加 `--upgrade`；旧程序目录会被备份。安装与 `config check` 不会创建 DID 或发送交易。仅提供网页聊天、不能访问本机文件、终端或系统密钥库的 Agent，需要先连接具备这些能力的本地运行环境。
+仓库中的 `agents/openai.yaml` 和 `.codex-plugin` 只是对应宿主的可选入口，其他 Agent 直接使用 `SKILL.md` 与 CLI。GitHub 安装器升级已绑定目录时需显式加 `--upgrade`；旧程序目录会被备份，DID 保持不变。旧版未绑定目录必须先核对原使用者，按下方命令认领后再升级。安装只创建本地 DID，不注册上链或发送交易。仅提供网页聊天、不能访问本机文件、终端或系统密钥库的 Agent，需要先连接具备这些能力的本地运行环境。
+
+旧版安装目录认领示例：先在新版仓库的 Skill 目录运行 `node scripts/setup-runtime.mjs`，再回到仓库根目录执行以下命令。`OLD_SKILL` 必须是原 Agent 实际使用的安装目录；脚本会核对原 DID 和系统密钥库，不更换密钥。
+
+```sh
+OLD_SKILL="/absolute/path/to/existing/memo-agent-did-opbnb-testnet"
+node scripts/claim-installation.mjs --dest "$OLD_SKILL" --agent "<核实的原 agentId>" --expect-did "<完整的原 DID>"
+node scripts/install.mjs --target runtime --dest "$OLD_SKILL" --upgrade
+```
 
 给 Agent 的安装提示词（[Skill 的 GitHub 目录](https://github.com/memoio/agent_did_skill/tree/main/skills/memo-agent-did-opbnb-testnet)）：
 
-> 请从 `https://github.com/memoio/agent_did_skill` 安装或更新 `memo-agent-did-opbnb-testnet`，阅读其 `SKILL.md` 并完成依赖准备与 `config check`。先检查本 Agent 是否已有身份；需要我确认注册资料时请暂停。只报告 Agent ID、DID 和当前状态，不展示凭据或密钥。Invitation 的实际文件名由管理系统自动写入交付给你的短指令。
+> 请从 `https://github.com/memoio/agent_did_skill` 安装或更新 `memo-agent-did-opbnb-testnet`，阅读其 `SKILL.md` 并完成依赖准备与 `config check`。先核对当前实例的 DID，不得复用其他客户端身份；需要我确认注册资料时请暂停。只报告 Agent ID、DID 和当前状态，不展示凭据或密钥。Invitation 的实际文件名由管理系统自动写入交付给你的短指令。
 
 ## 连接平台
 
@@ -59,30 +69,28 @@ export MEMO_AGENT_OPBNB_MANAGEMENT_REGISTRY="<该部署的 Management Registry �
 
 ## 创建 DID、注册及生成 Offer
 
-同一主机可共用 Skill 程序，但每个独立 Agent 都有不同的本地 ID。新 Agent 运行 `agent init` 后，Skill 自动生成 ID；Agent 保存返回的 `agentId`，之后自行代入命令，无需让用户命名。首次创建只写本机身份与注册资料模板：
+同一主机上每个独立 Agent 实例有不同的安装目录和本地 DID。安装器自动生成身份；通过 Skills 安装的实例在准备依赖后运行 `agent init --new-instance`。后续在该目录运行 CLI 会自动选中本实例，`--agent` 若传入其他实例 ID 则拒绝。安装后只读核对：
 
 ```sh
 node bin/memo-agent-opbnb-testnet agent list
-INIT_JSON="$(node bin/memo-agent-opbnb-testnet agent init)"
-AGENT_ID="$(node -p 'JSON.parse(process.argv[1]).data.agentId' "$INIT_JSON")"
-AGENT_HOME="$(node -p 'JSON.parse(process.argv[1]).data.stateDirectory' "$INIT_JSON")"
-node bin/memo-agent-opbnb-testnet --agent "$AGENT_ID" identity status
+node bin/memo-agent-opbnb-testnet identity status
 ```
 
 新 Agent 的 `document.json` 与 `profile.template.json` 位于返回的 `stateDirectory`。把模板复制为 `profile.json`，填写并确认非空的名称与描述，然后单独注册：
 
 ```sh
-node bin/memo-agent-opbnb-testnet --agent "$AGENT_ID" register --profile "$AGENT_HOME/profile.json"
-node bin/memo-agent-opbnb-testnet --agent "$AGENT_ID" pair offer create "$AGENT_HOME/offers/agent.memo-offer.json" agent.read 30 900
+AGENT_STATE="/absolute/path/from/agent-list/stateDirectory"
+node bin/memo-agent-opbnb-testnet register --profile "$AGENT_STATE/profile.json"
+node bin/memo-agent-opbnb-testnet pair offer create "$AGENT_STATE/offers/agent.memo-offer.json" agent.read 30 900
 ```
 
 `agent init` 不发送交易；`register` 才请求平台发送注册交易。此 Offer 示例权限上限为 `agent.read`，最长管理期限 30 天，文件有效期 900 秒。钱包用户在 Console 导入 Offer 并签名，Agent 使用同一返回 ID 执行 `binding pending`、`binding inspect <requestId>`、`binding approve <requestId>`。新 Agent 接受 Invitation 时，先带返回 ID 运行 `pair invitation accept <invitation.json>` 领取；确认 Profile 并独立注册后，重复接受命令完成配对。
 
-已有默认目录中的注册 DID 应由原 Agent 一次性领取，领取时必须核对完整 DID：`node bin/memo-agent-opbnb-testnet agent claim-default <原Agent-ID> --expect-did <现有DID>`。此操作不更换钥匙或发送交易。此后所有身份命令都带 `--agent <ID>`；没有 ID 时 CLI 拒绝执行。
+已有默认目录中的注册 DID 应由原 Agent 一次性领取，领取时必须核对完整 DID：`node bin/memo-agent-opbnb-testnet agent claim-default <原Agent-ID> --expect-did <现有DID>`。之后使用上方的 `scripts/claim-installation.mjs` 将原客户端安装目录与该 DID 绑定，再升级程序。这些操作不更换钥匙或发送交易。
 
 安装后可直接发给 Agent 的 Offer 提示词：
 
-> 请阅读已安装的 `memo-agent-did-opbnb-testnet/SKILL.md`。先运行 `agent list`，确认本 Agent 是否已有身份；全新 Agent 运行 `agent init` 自动获得 ID，不要让我起名。保存返回的 `agentId`，之后用 `--agent <ID>` 查询身份，不能沿用另一 Agent 的 DID。如果本 Agent 的 DID 已注册且尚未绑定，请用权限 `agent.read`、最长 30 天、有效期 900 秒，在该 Agent 的独立 `offers` 目录中新建 Offer。只返回 DID、exchangeId、文件路径和到期时间；不要输出文件内容或密钥。
+> 请阅读已安装的 `memo-agent-did-opbnb-testnet/SKILL.md`。先从本实例独立目录运行 `agent list`，只核对本实例身份；Skill 已安装不代表本 Agent 以前有 DID，不能沿用另一实例的 DID。如果本 Agent 的 DID 已注册且尚未绑定，请用权限 `agent.read`、最长 30 天、有效期 900 秒，在该 Agent 的独立 `offers` 目录中新建 Offer。只返回 DID、exchangeId、文件路径和到期时间；不要输出文件内容或密钥。
 
 安装本身不会创建 Offer。更多命令和签名校验要求见 [SKILL.md](skills/memo-agent-did-opbnb-testnet/SKILL.md)。
 

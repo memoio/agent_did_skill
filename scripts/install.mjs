@@ -3,6 +3,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -18,6 +19,7 @@ import { randomUUID } from "node:crypto";
 const bundleRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillName = "memo-agent-did-opbnb-testnet";
 const source = resolve(bundleRoot, "skills", skillName);
+const instanceModule = resolve(source,"src","instance-binding.mjs");
 
 main().catch((error) => {
   process.stderr.write(`安装失败：${error instanceof Error ? error.message : String(error)}\n`);
@@ -36,6 +38,10 @@ async function main() {
     return;
   }
 
+  const {readInstance}=await import(instanceModule);
+  const existing=existsSync(destination);
+  const bound=existing?readInstance(destination):null;
+  if(existing&&options.upgrade&&bound?.state!=="BOUND")throw Error("INSTANCE_MIGRATION_REQUIRED: 先核对原使用者，再运行 agent claim <agentId> --expect-did <完整DID>");
   mkdirSync(dirname(destination), { recursive: true });
   let backupPath;
   if (existsSync(destination)) {
@@ -64,6 +70,10 @@ async function main() {
     let runtime;
     try { runtime = JSON.parse(install.stdout); } catch { /* Report a bounded error below. */ }
     if (install.error || install.status !== 0 || runtime?.ready !== true) throw new Error(`${runtime?.error?.code || "RUNTIME_SETUP_FAILED"}: ${runtime?.error?.message || "运行依赖准备失败"}`);
+    const initialized=spawnSync(process.execPath,[resolve(destination,"bin","memo-agent-opbnb-testnet"),"agent","init",...(bound?[]:["--new-instance"])],{cwd:destination,encoding:"utf8",timeout:120_000});
+    let identity;
+    try{identity=JSON.parse(initialized.stdout);}catch{}
+    if(initialized.error||initialized.status!==0||identity?.ok!==true)throw Error(`INSTANCE_INIT_FAILED: ${identity?.error?.code||"本地身份初始化失败"}`);
     chmodSync(resolve(destination, "bin", "memo-agent-opbnb-testnet"), 0o755);
 
     emit(options, {
@@ -72,11 +82,13 @@ async function main() {
       destination,
       backupPath: backupPath || null,
       runtimeDependenciesReady: true,
-      generatedIdentity: false,
+      generatedIdentity: !bound,
+      agentId:identity.data.agentId,
+      did:identity.data.did,
       next: [
         `node "${resolve(destination, "bin", "memo-agent-opbnb-testnet")}" config check`,
         `node "${resolve(destination, "bin", "memo-agent-opbnb-testnet")}" agent list`,
-        "For a new Agent, run agent init without an ID; save its returned agentId and pass --agent <id> to later commands.",
+        "确认 Profile 后单独运行 register --profile <profile.json>，再处理 Invitation 或 Offer。",
       ],
     });
   } catch (error) {
@@ -125,9 +137,9 @@ function normalizeTarget(value) {
 function resolveDestination(target, options) {
   if (target === "agent-user") return resolve(homedir(), ".agents", "skills", skillName);
   if (target === "agent-project") return resolve(String(options.project || process.cwd()), ".agents", "skills", skillName);
-  if (target === "codex-user") return resolve(process.env.CODEX_HOME || resolve(homedir(), ".agents"), "skills", skillName);
+  if (target === "codex-user") return resolve(process.env.CODEX_HOME || resolve(homedir(), ".codex"), "skills", skillName);
   if (target === "claude-user") return resolve(homedir(), ".claude", "skills", skillName);
-  if (target === "codex-project") return resolve(String(options.project || process.cwd()), ".agents", "skills", skillName);
+  if (target === "codex-project") return resolve(String(options.project || process.cwd()), ".codex", "skills", skillName);
   if (target === "claude-project") return resolve(String(options.project || process.cwd()), ".claude", "skills", skillName);
   if (!options.dest) throw new Error("runtime 目标必须提供 --dest <独立目录>");
   return resolve(String(options.dest));
@@ -140,6 +152,7 @@ function validateDestination(destination) {
   const toSource = relative(destination, source);
   const inside = (value) => value === "" || (!value.startsWith(`..${sep}`) && value !== ".." && !isAbsolute(value));
   if (inside(fromSource) || inside(toSource)) throw new Error("安装目标不能包含 Skill 源目录或位于源目录内");
+  if(existsSync(destination)&&lstatSync(destination).isSymbolicLink())throw Error("INSTANCE_DIRECTORY_ALIAS_FORBIDDEN");
 }
 
 function requireNode() {
@@ -154,8 +167,8 @@ function emit(options, payload) {
   }
   process.stdout.write(`${payload.dryRun ? "预计安装到" : "已安装到"}：${payload.destination}\n`);
   if (payload.backupPath) process.stdout.write(`旧版本备份：${payload.backupPath}\n`);
-  if (!payload.dryRun) process.stdout.write("Skill 文件和运行依赖已安装；尚未创建或注册 DID。\n");
-  process.stdout.write("安装过程没有创建 DID、密钥或链上交易。\n");
+  if (!payload.dryRun) process.stdout.write(`Skill、运行依赖及本地身份已准备：Agent ID ${payload.agentId}，DID ${payload.did}。\n`);
+  process.stdout.write("安装过程不注册链上 DID，也不发送交易。\n");
   for (const command of payload.next || []) process.stdout.write(`下一步：${command}\n`);
 }
 

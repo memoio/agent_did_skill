@@ -18,9 +18,9 @@ test("installer selects only the opBNB Skill for each target", () => {
     const cases = [
       ["agent-user", resolve(home, ".agents/skills/memo-agent-did-opbnb-testnet")],
       ["agent-project", resolve(temporary, ".agents/skills/memo-agent-did-opbnb-testnet")],
-      ["codex-user", resolve(home, ".agents/skills/memo-agent-did-opbnb-testnet")],
+      ["codex-user", resolve(home, ".codex/skills/memo-agent-did-opbnb-testnet")],
       ["claude-user", resolve(home, ".claude/skills/memo-agent-did-opbnb-testnet")],
-      ["codex-project", resolve(temporary, ".agents/skills/memo-agent-did-opbnb-testnet")],
+      ["codex-project", resolve(temporary, ".codex/skills/memo-agent-did-opbnb-testnet")],
       ["runtime", resolve(temporary, "custom-agent/skills/memo-agent-did-opbnb-testnet")],
     ];
     for (const [target, expected] of cases) {
@@ -43,6 +43,9 @@ test("an existing installation cannot be overwritten without upgrade", () => {
     writeFileSync(resolve(destination, "marker"), "keep");
     const result = install(["--target", "runtime", "--dest", destination]);
     assert.notEqual(result.status, 0);
+    const upgrade = install(["--target", "runtime", "--dest", destination,"--upgrade"],{HOME:resolve(temporary,"home")});
+    assert.notEqual(upgrade.status,0);
+    assert.match(upgrade.stderr,/INSTANCE_MIGRATION_REQUIRED/);
     assert.equal(readFileSync(resolve(destination, "marker"), "utf8"), "keep");
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 });

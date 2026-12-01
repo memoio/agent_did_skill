@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 
 const skill = resolve(import.meta.dirname, "..");
 const moduleUrl = pathToFileURL(resolve(skill, "src/local-state.mjs")).href;
+const bindingUrl = pathToFileURL(resolve(skill,"src/instance-binding.mjs")).href;
 function isolated(code, home) {
   return spawnSync(process.execPath, ["--input-type=module", "-e", `import { selectedState, claimDefault, listAgents, generateAgentId, stateBase } from ${JSON.stringify(moduleUrl)}; ${code}`], {
     encoding: "utf8", env: { ...process.env, HOME: home, MEMO_AGENT_OPBNB_HOME: "" },
@@ -46,9 +47,9 @@ test("CLI refuses identity commands without an explicit Agent ID", () => {
   try {
     const result = spawnSync(process.execPath, [resolve(skill, "bin/memo-agent-opbnb-testnet"), "identity", "status"], { encoding: "utf8", env: { ...process.env, HOME: home } });
     assert.notEqual(result.status, 0);
-    assert.equal(JSON.parse(result.stdout).error.code, "AGENT_ID_REQUIRED");
+    assert.equal(JSON.parse(result.stdout).error.code, "INSTANCE_UNBOUND");
     const unknown = spawnSync(process.execPath, [resolve(skill, "bin/memo-agent-opbnb-testnet"), "--agent", "unknown", "identity", "status"], { encoding: "utf8", env: { ...process.env, HOME: home, MEMO_AGENT_OPBNB_HOME: "" } });
-    assert.equal(JSON.parse(unknown.stdout).error.code, "AGENT_NOT_INITIALIZED");
+    assert.equal(JSON.parse(unknown.stdout).error.code, "INSTANCE_UNBOUND");
     assert.equal(existsSync(resolve(home, ".memo-agent-opbnb-testnet")), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -58,7 +59,7 @@ test("CLI does not accept a user-chosen ID for a new Agent", () => {
   try {
     const result = spawnSync(process.execPath, [resolve(skill, "bin/memo-agent-opbnb-testnet"), "agent", "init", "chosen-id"], { encoding: "utf8", env: { ...process.env, HOME: home, MEMO_AGENT_OPBNB_HOME: "" } });
     assert.notEqual(result.status, 0);
-    assert.match(JSON.parse(result.stdout).error.code, /USAGE:.*agent init\|list/);
+    assert.match(JSON.parse(result.stdout).error.code, /USAGE:.*agent init \[--new-instance\]/);
     assert.equal(existsSync(resolve(home, ".memo-agent-opbnb-testnet")), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -97,4 +98,51 @@ test("default identity can only be claimed once with its exact DID", () => {
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), { wrong: true, wrongKey: true, repeat: true, unclaimed: true, claimed: "did:memo:agent:5611:0x1111111111111111111111111111111111111111", selected: true });
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("four installation directories keep separate DID bindings across retries",()=>{
+  const home=mkdtempSync(resolve(tmpdir(),"memo-agent-instances-"));
+  try{
+    const result=isolated(`
+      import {beginInstance,completeInstance,readInstance,claimInstance} from ${JSON.stringify(bindingUrl)};
+      const fs=await import("node:fs"),p=await import("node:path");
+      const names=["deepseek","codex","claude","workbuddy"],records=[];
+      for(const name of names){
+        const dir=p.resolve(${JSON.stringify(home)},name);fs.mkdirSync(dir);
+        const pending=beginInstance(dir),retry=beginInstance(dir),state=selectedState(pending.agentId,true);
+        if(pending.agentId!==retry.agentId)throw Error("RETRY_CREATED_NEW_ID");
+        const did="did:memo:agent:5611:0x"+String(records.length+1).repeat(40);
+        fs.writeFileSync(state.meta,JSON.stringify({schema:"memo.opbnb-agent-local/1",agentId:pending.agentId,installationId:state.installationId,did}));
+        completeInstance(dir,pending.agentId,did);
+        records.push({dir,id:pending.agentId,did,repeat:beginInstance(dir).agentId,restored:readInstance(dir).did});
+      }
+      let crossRejected=false,claimRejected=false;
+      try{claimInstance(records[1].dir,records[0].id,records[0].did,()=>true)}catch(e){crossRejected=e.message==="INSTANCE_ALREADY_BOUND";}
+      const extra=p.resolve(${JSON.stringify(home)},"extra");fs.mkdirSync(extra);
+      try{claimInstance(extra,records[0].id,records[0].did,()=>true)}catch(e){claimRejected=e.message==="AGENT_ALREADY_BOUND_TO_INSTANCE";}
+      console.log(JSON.stringify({distinct:new Set(records.map(x=>x.id)).size===4,dids:new Set(records.map(x=>x.did)).size===4,stable:records.every(x=>x.id===x.repeat&&x.did===x.restored),crossRejected,claimRejected}));
+    `,home);
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout),{distinct:true,dids:true,stable:true,crossRejected:true,claimRejected:true});
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
+
+test("legacy DID needs exact DID and key verification before instance claim",()=>{
+  const home=mkdtempSync(resolve(tmpdir(),"memo-agent-legacy-"));
+  try{
+    const result=isolated(`
+      import {claimInstance,readInstance} from ${JSON.stringify(bindingUrl)};
+      const fs=await import("node:fs"),p=await import("node:path");
+      const dir=p.resolve(${JSON.stringify(home)},"codex");fs.mkdirSync(dir);
+      const state=selectedState("agent-legacy",true),did="did:memo:agent:5611:0x"+"a".repeat(40);
+      fs.writeFileSync(state.meta,JSON.stringify({schema:"memo.opbnb-agent-local/1",agentId:"agent-legacy",installationId:state.installationId,did}));
+      let wrongDid=false,wrongKey=false;
+      try{claimInstance(dir,"agent-legacy",did.slice(0,-1)+"b",()=>true)}catch(e){wrongDid=e.message==="INSTANCE_CLAIM_MISMATCH";}
+      try{claimInstance(dir,"agent-legacy",did,()=>false)}catch(e){wrongKey=e.message==="INSTANCE_CLAIM_MISMATCH";}
+      const claimed=claimInstance(dir,"agent-legacy",did,()=>true);
+      console.log(JSON.stringify({wrongDid,wrongKey,claimed:claimed.did===did,bound:readInstance(dir).agentId==="agent-legacy"}));
+    `,home);
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout),{wrongDid:true,wrongKey:true,claimed:true,bound:true});
+  }finally{rmSync(home,{recursive:true,force:true});}
 });
