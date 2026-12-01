@@ -4,40 +4,42 @@
 
 ## 安装
 
-Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。支持 Skills 的宿主可安装固定版本，在每个 Agent 实例的独立目录准备运行依赖、生成本地 DID，再核对平台配置：
+Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。先确认**当前 Agent 实例实际读取 Skill 的目录**。任意厂商、同一厂商的多个实例都各用一个不同的绝对目录；目录不确定时先查看宿主配置，不猜测路径，也不从其他实例的身份清单中选择 DID。通用安装命令为：
 
 ```sh
-npx skills add memoio/agent_did_skill@v0.2.6 --skill memo-agent-did-opbnb-testnet -g
-SKILL_DIR="/absolute/path/to/this-agent/skills/memo-agent-did-opbnb-testnet"
+git clone --branch v0.2.7 --single-branch https://github.com/memoio/agent_did_skill.git
+cd agent_did_skill
+node scripts/install.mjs --target runtime --dest "/absolute/path/read/by/this-agent/memo-agent-did-opbnb-testnet"
+```
+
+安装器复制 Skill、准备锁定依赖，并为这个目录生成 Agent ID 和本地 DID。已有**已绑定**目录升级时增加 `--upgrade`；它核验并返回原 DID。旧版未绑定目录先核实原使用者，按下方流程认领。安装和初始化不注册链上 DID，也不发送交易。安装路径必须由该 Agent 的宿主实际读取，单纯创建目录不会让宿主自动加载 Skill。两个路径若实际指向同一目录，就仍是同一个实例；安装器拒绝把符号链接本身作为目标目录。
+
+支持 Skills 的宿主也可安装固定版本，但先核对安装后的实际目录是否只供当前实例使用，再在该目录准备依赖和身份：
+
+```sh
+npx skills add memoio/agent_did_skill@v0.2.7 --skill memo-agent-did-opbnb-testnet -g
+SKILL_DIR="/absolute/path/actually/read/by/this-agent/memo-agent-did-opbnb-testnet"
 cd "$SKILL_DIR"
 node scripts/setup-runtime.mjs
 node bin/memo-agent-opbnb-testnet agent init --new-instance
 node bin/memo-agent-opbnb-testnet config check
 ```
 
-`skills add` 只安装 Skill 文件，不会准备 Node 依赖或本地身份。每个 Agent 实例必须使用独立目录；若安装工具只能放到多个客户端共用的 `~/.agents/skills`，请改用下方 GitHub 安装器。`agent init --new-instance` 创建本地 DID，不发送交易；重试返回同一 DID。
+`skills add` 本身只安装文件，不准备 Node 依赖或 DID。若它安装到多个 Agent 共用的目录，该目录不能作为不同实例的身份边界；改用上述通用安装器分别安装。`agent init --new-instance` 对已绑定目录返回原 DID。
 
-不使用 Skills 的宿主可通过 GitHub 安装器完成文件复制与依赖安装：
+安装器还提供快捷目标，仅适合对应目录由**一个** Agent 实例独占的情况：
 
 ```sh
-git clone --branch v0.2.6 --single-branch https://github.com/memoio/agent_did_skill.git
-cd agent_did_skill
 node scripts/install.mjs --target codex-user
+node scripts/install.mjs --target claude-user
 ```
 
-`codex-user` 安装到 `~/.codex/skills/memo-agent-did-opbnb-testnet`；Claude 使用 `--target claude-user`。DeepSeek、WorkBuddy 或另一个独立实例使用各自不同的**绝对目录**：
-
-```sh
-node scripts/install.mjs --target runtime --dest "/absolute/path/to/agent/skills/memo-agent-did-opbnb-testnet"
-```
-
-安装器会复制 Skill、准备锁定依赖，并为该目录生成独立的本地 DID。安装目标选择如下；`DeepSeek`、`WorkBuddy` 等名称本身不决定目录，应按其实际 Agent 宿主的文件读取方式选择：
+安装目标与厂商名称无关。同一厂商有两个 Agent 时，也分别使用 `runtime --dest` 指向两个宿主实际读取的目录：
 
 | 运行环境 | 安装目标 | 使用方式 |
 | --- | --- | --- |
-| 可读取通用 Skill 目录的 Agent | `agent-user` 或 `agent-project --project <项目目录>` | 仅当前目录由一个实例独占时使用 |
-| Codex / Claude | `codex-user`、`codex-project` / `claude-user`、`claude-project` | 分别使用 `.codex/skills`、`.claude/skills` |
-| DeepSeek、WorkBuddy 或其他自定义宿主 | `runtime --dest <宿主可读的绝对目录>` | 让宿主显式读取该目录的 `SKILL.md`，并在同一机器上运行 CLI |
+| 任意 Agent 实例 | `runtime --dest <独立绝对目录>` | 首选；每个实例选不同的实际目录 |
+| 由单一实例独占的标准目录 | `agent-user`、`agent-project`、`codex-user`、`codex-project`、`claude-user` 或 `claude-project` | 仅在确认宿主读取且不与其他实例共用时使用 |
 
 仓库中的 `agents/openai.yaml` 和 `.codex-plugin` 只是对应宿主的可选入口，其他 Agent 直接使用 `SKILL.md` 与 CLI。GitHub 安装器升级已绑定目录时需显式加 `--upgrade`；旧程序目录会被备份，DID 保持不变。旧版未绑定目录必须先核对原使用者，按下方命令认领后再升级。安装只创建本地 DID，不注册上链或发送交易。仅提供网页聊天、不能访问本机文件、终端或系统密钥库的 Agent，需要先连接具备这些能力的本地运行环境。
 

@@ -100,18 +100,18 @@ test("default identity can only be claimed once with its exact DID", () => {
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("four installation directories keep separate DID bindings across retries",()=>{
+test("arbitrary Agent instances keep separate DIDs, including two from the same vendor",()=>{
   const home=mkdtempSync(resolve(tmpdir(),"memo-agent-instances-"));
   try{
     const result=isolated(`
       import {beginInstance,completeInstance,readInstance,claimInstance} from ${JSON.stringify(bindingUrl)};
       const fs=await import("node:fs"),p=await import("node:path");
-      const names=["deepseek","codex","claude","workbuddy"],records=[];
+      const names=["same-vendor/worker-a","same-vendor/worker-b",...Array.from({length:10},(_,index)=>"host-"+index)],records=[];
       for(const name of names){
-        const dir=p.resolve(${JSON.stringify(home)},name);fs.mkdirSync(dir);
+        const dir=p.resolve(${JSON.stringify(home)},name);fs.mkdirSync(dir,{recursive:true});
         const pending=beginInstance(dir),retry=beginInstance(dir),state=selectedState(pending.agentId,true);
         if(pending.agentId!==retry.agentId)throw Error("RETRY_CREATED_NEW_ID");
-        const did="did:memo:agent:5611:0x"+String(records.length+1).repeat(40);
+        const did="did:memo:agent:5611:0x"+(records.length+1).toString(16).padStart(40,"0");
         fs.writeFileSync(state.meta,JSON.stringify({schema:"memo.opbnb-agent-local/1",agentId:pending.agentId,installationId:state.installationId,did}));
         completeInstance(dir,pending.agentId,did);
         records.push({dir,id:pending.agentId,did,repeat:beginInstance(dir).agentId,restored:readInstance(dir).did});
@@ -120,10 +120,12 @@ test("four installation directories keep separate DID bindings across retries",(
       try{claimInstance(records[1].dir,records[0].id,records[0].did,()=>true)}catch(e){crossRejected=e.message==="INSTANCE_ALREADY_BOUND";}
       const extra=p.resolve(${JSON.stringify(home)},"extra");fs.mkdirSync(extra);
       try{claimInstance(extra,records[0].id,records[0].did,()=>true)}catch(e){claimRejected=e.message==="AGENT_ALREADY_BOUND_TO_INSTANCE";}
-      console.log(JSON.stringify({distinct:new Set(records.map(x=>x.id)).size===4,dids:new Set(records.map(x=>x.did)).size===4,stable:records.every(x=>x.id===x.repeat&&x.did===x.restored),crossRejected,claimRejected}));
+      const alias=p.resolve(${JSON.stringify(home)},"alias-to-first");fs.symlinkSync(records[0].dir,alias,"dir");
+      const aliasSame=readInstance(alias).did===records[0].did&&beginInstance(alias).agentId===records[0].id;
+      console.log(JSON.stringify({distinct:new Set(records.map(x=>x.id)).size===names.length,dids:new Set(records.map(x=>x.did)).size===names.length,stable:records.every(x=>x.id===x.repeat&&x.did===x.restored),crossRejected,claimRejected,aliasSame}));
     `,home);
     assert.equal(result.status,0,result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout),{distinct:true,dids:true,stable:true,crossRejected:true,claimRejected:true});
+    assert.deepEqual(JSON.parse(result.stdout),{distinct:true,dids:true,stable:true,crossRejected:true,claimRejected:true,aliasSame:true});
   }finally{rmSync(home,{recursive:true,force:true});}
 });
 

@@ -66,6 +66,23 @@ export function isolatedInvitationSetup(file){
   };
 }
 
+export function genericInstanceInvitationSetup(file){
+  const previous=isolatedInvitationSetup(file);
+  return {
+    ...previous,
+    skill:{...previous.skill,ref:"v0.2.7"},
+    commands:previous.commands.map(command=>command
+      .replace("--branch v0.2.6", "--branch v0.2.7")
+      .replace("--dest <this-agent-absolute-skill-directory>", "--dest <this-agent-absolute-skill-directory> --upgrade")),
+    sequence:[
+      "先确认当前 Agent 实例实际读取的独立绝对目录；目录未知时暂停核对宿主配置，不使用其他 Agent 的安装目录。",
+      "从固定版本安装或升级到该目录，核对本实例 Agent ID、DID 与公开平台配置；领取邀请后确认 Profile，再单独注册和配对。",
+      "用户在管理系统签署管理草稿后，Agent 核对条款并批准请求。",
+      "等待 operation CONFIRMED，再查询链上管理关系。",
+    ],
+  };
+}
+
 export function offerOptions(args){
   const [filename,rawScopes,rawDays,rawTtl,...extra]=args;
   if(!filename||!rawScopes||!/^[1-9][0-9]*$/.test(rawDays||"")||!/^[1-9][0-9]*$/.test(rawTtl||"")||extra.length)throw Error("USAGE: pair offer create <new-file> <scopes-csv> <max-days> <ttl-seconds>");
@@ -81,7 +98,7 @@ export function verifyPairingFile(file,kind,origin,config,allowExpired=false){
   if(kind==="agent-offer"&&typeof file.agentDid!=="string")throw Error("PAIRING_FILE_MISMATCH");
   if(kind==="platform-invitation"&&file.agentSetup!==undefined){
     const actual=canonical(file.agentSetup);
-    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file))&&actual!==canonical(instanceInvitationSetup(file))&&actual!==canonical(isolatedInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
+    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file))&&actual!==canonical(instanceInvitationSetup(file))&&actual!==canonical(isolatedInvitationSetup(file))&&actual!==canonical(genericInstanceInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
   }
   return file;
 }
