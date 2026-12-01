@@ -25,8 +25,7 @@ export function expectedInvitationSetup(file){
   };
 }
 
-// The Console's later setup guide adds read-only checks before identity creation.
-// Accept only these two known templates; the received file never supplies commands to run.
+// Accept only known Console templates; the received file never supplies commands to run.
 export function currentInvitationSetup(file){
   const legacy=expectedInvitationSetup(file);
   const {localOnly: _localOnly, ...current}=legacy;
@@ -51,6 +50,22 @@ export function instanceInvitationSetup(file){
   };
 }
 
+export function isolatedInvitationSetup(file){
+  const previous=instanceInvitationSetup(file);
+  return {
+    ...previous,
+    skill:{...previous.skill,ref:"v0.2.6"},
+    commands:[
+      "git clone --branch v0.2.6 --single-branch https://github.com/memoio/agent_did_skill.git",
+      "cd agent_did_skill && node scripts/install.mjs --target runtime --dest <this-agent-absolute-skill-directory>",
+      "cd <this-agent-absolute-skill-directory>",
+      "node bin/memo-agent-opbnb-testnet config check",
+      "node bin/memo-agent-opbnb-testnet agent list",
+      ...previous.commands.slice(5),
+    ],
+  };
+}
+
 export function offerOptions(args){
   const [filename,rawScopes,rawDays,rawTtl,...extra]=args;
   if(!filename||!rawScopes||!/^[1-9][0-9]*$/.test(rawDays||"")||!/^[1-9][0-9]*$/.test(rawTtl||"")||extra.length)throw Error("USAGE: pair offer create <new-file> <scopes-csv> <max-days> <ttl-seconds>");
@@ -66,7 +81,7 @@ export function verifyPairingFile(file,kind,origin,config,allowExpired=false){
   if(kind==="agent-offer"&&typeof file.agentDid!=="string")throw Error("PAIRING_FILE_MISMATCH");
   if(kind==="platform-invitation"&&file.agentSetup!==undefined){
     const actual=canonical(file.agentSetup);
-    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file))&&actual!==canonical(instanceInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
+    if(actual!==canonical(expectedInvitationSetup(file))&&actual!==canonical(currentInvitationSetup(file))&&actual!==canonical(instanceInvitationSetup(file))&&actual!==canonical(isolatedInvitationSetup(file)))throw Error("UNTRUSTED_AGENT_SETUP");
   }
   return file;
 }

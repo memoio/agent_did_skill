@@ -1,6 +1,6 @@
 {
   "name": "memo-agent-did-opbnb-testnet-skill-bundle",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "scripts": {

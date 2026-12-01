@@ -7,7 +7,7 @@
 Agent 所在设备需要 Node.js 22.5.0 或更新版本、终端和系统密钥库。Skill 的唯一代码来源是 [memoio/agent_did_skill](https://github.com/memoio/agent_did_skill)。支持 Skills 的宿主可安装固定版本，在每个 Agent 实例的独立目录准备运行依赖、生成本地 DID，再核对平台配置：
 
 ```sh
-npx skills add memoio/agent_did_skill@v0.2.5 --skill memo-agent-did-opbnb-testnet -g
+npx skills add memoio/agent_did_skill@v0.2.6 --skill memo-agent-did-opbnb-testnet -g
 SKILL_DIR="/absolute/path/to/this-agent/skills/memo-agent-did-opbnb-testnet"
 cd "$SKILL_DIR"
 node scripts/setup-runtime.mjs
@@ -20,7 +20,7 @@ node bin/memo-agent-opbnb-testnet config check
 不使用 Skills 的宿主可通过 GitHub 安装器完成文件复制与依赖安装：
 
 ```sh
-git clone --branch v0.2.5 --single-branch https://github.com/memoio/agent_did_skill.git
+git clone --branch v0.2.6 --single-branch https://github.com/memoio/agent_did_skill.git
 cd agent_did_skill
 node scripts/install.mjs --target codex-user
 ```
